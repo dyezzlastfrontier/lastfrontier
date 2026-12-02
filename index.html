@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Последний рубеж — скачать лаунчер</title>
-<meta name="description" content="RP-сервер Minecraft 1.20.1 в Зоне отчуждения: заброшенная Припять, оружие, техника, выбросы. Скачайте лаунчер — он сам установит игру, Forge и моды.">
+<meta name="description" content="RP-сервер Minecraft 1.20.1 в метро: станции, тоннели, оружие, фракции Долг и Свобода. Скачайте лаунчер — он сам установит игру, Java и моды.">
 <meta property="og:title" content="Последний рубеж">
-<meta property="og:description" content="RP-сервер Minecraft в Зоне отчуждения. Скачайте лаунчер и заходите.">
+<meta property="og:description" content="RP-сервер Minecraft в метро. Скачайте лаунчер и спускайтесь.">
 <link rel="icon" href="icon.png">
 <style>
 :root {
@@ -145,7 +145,7 @@ h2 { font: 700 clamp(36px, 5vw, 56px)/1 var(--display); letter-spacing: .01em; m
 .win .btn.hl { outline: 3px solid var(--brass); outline-offset: 3px; }
 .win .tip { display: block; margin-top: 14px; font-size: 13px; color: var(--brass); }
 
-/* Зона */
+/* Метро */
 .zone-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border-top: 1px solid rgba(214,162,58,.35); }
 .zcard { padding: 28px 26px 8px 0; }
 .zcard + .zcard { padding-left: 26px; border-left: 1px solid rgba(214,162,58,.18); }
@@ -211,7 +211,7 @@ footer p { max-width: 46em; }
     <a class="brand" href="./"><span class="rad"></span>Последний рубеж</a>
     <nav>
       <a href="#start">Как начать</a>
-      <a href="#zone">Зона</a>
+      <a href="#zone">Метро</a>
       <a href="#faq">Вопросы</a>
       <a class="discord" href="https://discord.gg/pfYp9GbK7X" target="_blank" rel="noopener">Discord</a>
     </nav>
@@ -224,18 +224,18 @@ footer p { max-width: 46em; }
   <div class="wrap">
     <div>
       <h1 class="title"><span>Последний</span><span>рубеж</span></h1>
-      <p class="lead">RP-сервер Minecraft 1.20.1 в Зоне отчуждения. Заброшенный город, оружие, техника и выбросы — и живые сталкеры, которым тут тоже нужен хабар.</p>
+      <p class="lead">RP-сервер Minecraft 1.20.1 в метро. Наверху смерть, внизу последний рубеж: станции, тёмные перегоны, оружие и две фракции — Долг и Свобода. И живые люди, которым тоже надо выжить.</p>
       <div class="status" id="status"><i></i><span>Проверяю сервер…</span></div>
     </div>
 
     <div class="label" id="download">
       <div class="label-head">
-        <b>Пропуск в Зону</b>
+        <b>Пропуск в метро</b>
         <small>Лаунчер<br>для Windows</small>
       </div>
       <dl class="fields">
-        <div class="field"><dt>Выдан</dt><dd>КПП «Последний рубеж»</dd></div>
-        <div class="field"><dt>Предъявитель</dt><dd>Вы, сталкер</dd></div>
+        <div class="field"><dt>Выдан</dt><dd>Пост «Последний рубеж»</dd></div>
+        <div class="field"><dt>Предъявитель</dt><dd>Вы, житель</dd></div>
         <div class="field"><dt>Версия</dt><dd id="d-version">—</dd></div>
         <div class="field"><dt>Размер</dt><dd id="d-size">—</dd></div>
         <div class="field wide"><dt>Действителен с</dt><dd id="d-date">—</dd></div>
@@ -257,7 +257,7 @@ footer p { max-width: 46em; }
 
 <section id="start">
   <div class="wrap">
-    <h2><span class="rad"></span> Как попасть в Зону</h2>
+    <h2><span class="rad"></span> Как спуститься в метро</h2>
     <p class="sub">Лицензия Minecraft не нужна. Всё, что требуется, лаунчер скачает и настроит сам.</p>
     <div class="steps">
       <div class="step">
@@ -269,8 +269,8 @@ footer p { max-width: 46em; }
         <p>Придумайте ник и пароль прямо в лаунчере. Ник латиницей, от 3 до 16 символов — так вас будут видеть в игре.</p>
       </div>
       <div class="step">
-        <h3>Нажмите «В бой»</h3>
-        <p>Первый запуск скачает около 1,5 ГБ: игру, моды и Java. Потом лаунчер сам проведёт вас через КПП на сервер.</p>
+        <h3>Нажмите «В ТОННЕЛЬ»</h3>
+        <p>Первый запуск скачает около 1,5 ГБ: игру, моды и Java. Потом лаунчер сам проведёт вас через гермоворота на сервер.</p>
       </div>
     </div>
   </div>
@@ -296,10 +296,10 @@ footer p { max-width: 46em; }
 
 <section id="zone">
   <div class="wrap">
-    <h2><span class="rad"></span> Что ждёт в Зоне</h2>
-    <p class="sub">Город брошен десятки лет назад. Теперь здесь делят руины те, кто не побоялся войти.</p>
+    <h2><span class="rad"></span> Что ждёт в метро</h2>
+    <p class="sub">На поверхность давно никто не поднимается. Внизу живут станции, а тоннели делят те, кто не побоялся в них спуститься.</p>
     <div class="zone-grid">
-      <div class="zcard"><b>Мёртвый город</b><p>Панельные многоэтажки, школы, гаражи и пустые дворы. В каждом подъезде может кто-то сидеть.</p></div>
+      <div class="zcard"><b>Станции и тоннели</b><p>Платформы, перегоны, служебные ходы и гермоворота. За каждым поворотом тоннеля может кто-то сидеть.</p></div>
       <div class="zcard"><b>Оружие и снаряжение</b><p>Огнестрел с реалистичной баллистикой, перезарядкой и разбросом. Стрельба вслепую из-за угла и наклоны из-за укрытий.</p></div>
       <div class="zcard"><b>Техника</b><p>Танки, БМП и бронемашины. Их можно найти, починить и увести у тех, кто зазевался.</p></div>
       <div class="zcard"><b>Рация и голос</b><p>Встроенный голосовой чат и рация: переговоры на частоте отряда слышат только свои.</p></div>
@@ -328,14 +328,14 @@ footer p { max-width: 46em; }
       <details><summary>Антивирус ругается на лаунчер</summary><p>Добавьте папку лаунчера в исключения. Лаунчер скачивает файлы игры только с серверов проекта, Mojang и Forge и проверяет контрольную сумму каждого файла.</p></details>
       <details><summary>Игра вылетает или не запускается</summary><p>Лаунчер покажет причину и подскажет, что делать. Чаще всего помогает кнопка «Переустановить клиент» или установка <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Visual C++ Redistributable</a>. Если не помогло, пришлите лог в Discord.</p></details>
       <details><summary>Где хранятся файлы игры?</summary><p>В папке <code>%APPDATA%\.posledniy-rubezh</code>. Её можно открыть кнопкой «Папка игры» в настройках лаунчера.</p></details>
-      <details><summary>Как обновлять лаунчер и моды?</summary><p>Никак — всё происходит само. Моды обновляются при каждом нажатии «В бой», а о новой версии лаунчера он сообщит сам.</p></details>
+      <details><summary>Как обновлять лаунчер и моды?</summary><p>Никак — всё происходит само. Моды обновляются при каждом нажатии «В ТОННЕЛЬ», а о новой версии лаунчера он сообщит сам.</p></details>
     </div>
   </div>
 </section>
 
 <section id="news-section" hidden>
   <div class="wrap">
-    <h2>Сводки из Зоны</h2>
+    <h2>Сводки с перегонов</h2>
     <p class="sub">Новости сервера — те же, что в лаунчере.</p>
     <div class="news" id="news"></div>
   </div>
@@ -388,7 +388,7 @@ footer p { max-width: 46em; }
   // онлайн сервера
   fetch('https://api.mcsrvstat.us/3/d2.atlantix.me:25058').then(function (r) { return r.json(); }).then(function (s) {
     var el = $('status');
-    if (s.online) { el.classList.add('on'); el.lastChild.textContent = 'Сервер онлайн: ' + (s.players ? s.players.online : 0) + ' из ' + (s.players ? s.players.max : '?') + ' сталкеров'; }
+    if (s.online) { el.classList.add('on'); el.lastChild.textContent = 'Сервер онлайн: ' + (s.players ? s.players.online : 0) + ' из ' + (s.players ? s.players.max : '?') + ' жителей'; }
     else el.lastChild.textContent = 'Сервер сейчас выключен — загляните позже или спросите в Discord';
   }).catch(function () { $('status').lastChild.textContent = 'Статус сервера недоступен'; });
 

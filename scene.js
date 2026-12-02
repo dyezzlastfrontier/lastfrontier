@@ -1,12 +1,16 @@
-// Живая сцена «Зона»: заброшенный город в тумане, колесо обозрения, станция с трубой на горизонте,
-// ржавый забор, знак радиации, вороньё, электрическая аномалия в поле, редкий «выброс» и сигнальные ракеты.
+// Живая сцена «Метро»: камера медленно идёт по тоннелю. Тюбинги, рельсы и контактный рельс, кабели на стене,
+// мигающие лампы, светофор, капли с потолка, пыль в свете ламп, иногда вдали фонарь путника и дальний грохот.
 // Рисуется на <canvas> без картинок. Интерфейс прежний: new WarScene.Scene(canvas), window.WarScenePaused.
 window.WarScene = (() => {
   const rand = (a, b) => a + Math.random() * (b - a);
-  const RED = [255, 80, 50], GREEN = [120, 255, 90];
+  const mod = (a, n) => ((a % n) + n) % n;
 
-  // детерминированный ГСЧ: город не «перестраивается» при изменении размера
-  function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  const FLOOR = 0.55;                          // уровень пола (радиус тоннеля = 1, ось y вниз)
+  const CHORD = Math.sqrt(1 - FLOOR * FLOOR);  // полуширина пола у стен
+  const A0 = Math.asin(FLOOR);                 // угол, где стена встречает пол
+  const Z_NEAR = 0.45, RING = 0.55, N_RINGS = 64, L = RING * N_RINGS; // тоннель повторяется через L
+  const SPEED = 0.16;                          // скорость шага камеры
+  const LAMP_EVERY = 7;                        // лампа на каждом 7-м тюбинге
 
   class Scene {
     constructor(canvas, opts = {}) {
@@ -14,13 +18,14 @@ window.WarScene = (() => {
       this.ctx = canvas.getContext('2d');
       this.opts = opts;
       this.t = 0;
-      this.crows = [];
-      this.flares = [];
-      this.sparks = [];
-      this.dust = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), s: rand(.4, 1.6), v: rand(.004, .018), p: rand(0, 6) }));
-      this.clouds = Array.from({ length: 9 }, (_, i) => ({ x: Math.random(), y: rand(.02, .32), w: rand(.25, .55), h: rand(.06, .14), v: rand(.002, .006) * (i % 2 ? 1 : .7), a: rand(.18, .35) }));
-      this.nextCrow = 1; this.nextFlare = 2.5; this.nextArc = 1.5; this.emission = 0; this.nextEmission = rand(18, 35);
-      this.arc = null;
+      this.off = rand(0, L);
+      this.lampSeed = Array.from({ length: N_RINGS }, () => ({ p: rand(0, 50), broken: Math.random() < 0.18, dead: Math.random() < 0.08 }));
+      this.drops = [];
+      this.splashes = [];
+      this.dust = Array.from({ length: 90 }, () => ({ x: rand(-.9, .9), y: rand(-.9, .5), z: rand(Z_NEAR + .2, 6), p: rand(0, 6), v: rand(.01, .04) }));
+      this.falling = [];
+      this.nextDrop = .5; this.nextWalker = rand(6, 14); this.walker = null;
+      this.nextRumble = rand(18, 35); this.rumble = 0;
       this.resize = this.resize.bind(this);
       this.loop = this.loop.bind(this);
       new ResizeObserver(this.resize).observe(canvas);
@@ -38,145 +43,8 @@ window.WarScene = (() => {
       this.c.width = Math.round(this.w * dpr);
       this.c.height = Math.round(this.h * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.layout();
-    }
-
-    // статичные слои рисуем один раз в отдельные холсты
-    layer(draw) {
-      const cv = document.createElement('canvas');
-      cv.width = this.c.width; cv.height = this.c.height;
-      const g = cv.getContext('2d');
-      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      draw(g, this.w, this.h);
-      return cv;
-    }
-
-    layout() {
-      const W = this.w, H = this.h;
-      this.horizon = H * 0.66;
-      this.far = this.layer((g) => this.drawFar(g, W, H));
-      this.city = this.layer((g) => this.drawCity(g, W, H));
-      this.near = this.layer((g) => this.drawNear(g, W, H));
-      this.wheel = { x: W * 0.69, y: this.horizon - H * 0.2, r: Math.min(W * 0.075, H * 0.2) };
-    }
-
-    // ---------- дальний план: станция и радар ----------
-    drawFar(g, W, H) {
-      const hz = this.horizon, base = '#4a4a3e';
-      g.fillStyle = base;
-      // корпус станции
-      const sx = W * 0.12;
-      g.fillRect(sx, hz - H * 0.15, W * 0.13, H * 0.15);
-      g.fillRect(sx + W * 0.03, hz - H * 0.19, W * 0.05, H * 0.05);
-      g.fillRect(sx + W * 0.13, hz - H * 0.1, W * 0.07, H * 0.1);
-      g.fillStyle = 'rgba(0,0,0,.12)';
-      for (let k = 0; k < 9; k++) g.fillRect(sx + 4 + k * W * 0.014, hz - H * 0.14, 2, H * 0.12);
-      g.fillStyle = base;
-      // вентиляционная труба в полоску
-      const tx = sx + W * 0.095, tw = Math.max(4, W * 0.009), th = H * 0.36;
-      for (let i = 0; i < 8; i++) {
-        g.fillStyle = i % 2 ? '#6a5a4a' : '#585346';
-        g.fillRect(tx - tw / 2, hz - H * 0.19 - th * (i + 1) / 8, tw, th / 8 + 0.5);
-      }
-      g.strokeStyle = base; g.lineWidth = 0.7;
-      for (let i = 0; i < 4; i++) {   // растяжки фермы трубы
-        g.beginPath(); g.moveTo(tx - tw * 1.6, hz - H * 0.19 - th * i / 4); g.lineTo(tx + tw * 1.6, hz - H * 0.19 - th * (i + 1) / 4); g.stroke();
-        g.beginPath(); g.moveTo(tx + tw * 1.6, hz - H * 0.19 - th * i / 4); g.lineTo(tx - tw * 1.6, hz - H * 0.19 - th * (i + 1) / 4); g.stroke();
-      }
-      // линии электропередачи
-      g.strokeStyle = 'rgba(60,60,50,.8)'; g.lineWidth = 1;
-      for (let k = 0; k < 4; k++) {
-        const px = W * (0.3 + k * 0.18), ph = H * 0.12;
-        g.beginPath(); g.moveTo(px, hz); g.lineTo(px - 6, hz - ph); g.moveTo(px, hz); g.lineTo(px + 6, hz - ph);
-        g.moveTo(px - 12, hz - ph + 3); g.lineTo(px + 12, hz - ph + 3); g.stroke();
-        if (k < 3) { g.beginPath(); g.moveTo(px + 12, hz - ph + 3); g.quadraticCurveTo(px + W * 0.09, hz - ph + 14, px + W * 0.18 - 12, hz - ph + 3); g.stroke(); }
-      }
-      // антенное поле на горизонте справа
-      g.strokeStyle = 'rgba(70,70,58,.85)'; g.lineWidth = 0.8;
-      const ax = W * 0.84, aw = W * 0.15, ah = H * 0.16;
-      for (let i = 0; i <= 14; i++) { const x = ax + aw * i / 14; g.beginPath(); g.moveTo(x, hz); g.lineTo(x, hz - ah * (0.55 + 0.45 * Math.sin(i / 14 * Math.PI))); g.stroke(); }
-      for (let j = 1; j < 6; j++) { g.beginPath(); g.moveTo(ax, hz - ah * 0.5 * j / 6); g.lineTo(ax + aw, hz - ah * 0.5 * j / 6); g.stroke(); }
-    }
-
-    // ---------- город: панельки с пустыми окнами ----------
-    drawCity(g, W, H) {
-      const r = rng(1986), hz = this.horizon;
-      let x = -10;
-      while (x < W + 10) {
-        const tall = r() < 0.45;
-        const w = tall ? rand2(r, 34, 60) : rand2(r, 50, 110);
-        let h = tall ? rand2(r, H * 0.3, H * 0.44) : rand2(r, H * 0.14, H * 0.24);
-        if (x + w > W * 0.06 && x < W * 0.32) h = Math.min(h, H * 0.1);   // здесь видна станция
-        const near = r() < 0.5;
-        const col = near ? '#2b2c24' : '#37372d';
-        const y = hz - h + (near ? H * 0.04 : 0);
-        g.fillStyle = col; g.fillRect(x, y, w, h + H * 0.1);
-        // швы панелей
-        g.fillStyle = 'rgba(0,0,0,.18)';
-        for (let fy = y + 6; fy < hz; fy += 7) g.fillRect(x, fy, w, 1);
-        // окна: тёмные, иногда выбитые, единичные огоньки
-        for (let fy = y + 3; fy < hz + H * 0.04 - 4; fy += 7) {
-          for (let fx = x + 3; fx < x + w - 4; fx += 6) {
-            const v = r();
-            g.fillStyle = v < 0.012 ? 'rgba(214,170,90,.75)' : v < 0.35 ? 'rgba(10,10,8,.75)' : 'rgba(20,20,16,.45)';
-            g.fillRect(fx, fy, 3, 3);
-          }
-        }
-        // рамка-надпись на крыше высотки
-        if (tall && r() < 0.5) {
-          g.strokeStyle = col; g.lineWidth = 1;
-          const lw = w * 0.8, lx = x + w * 0.1, ly = y - 9;
-          g.strokeRect(lx, ly, lw, 7);
-          for (let i = 0; i < 6; i++) g.fillRect(lx + 2 + i * lw / 6, ly + 1, lw / 9, 5);
-        }
-        x += w + rand2(r, -6, 10);
-      }
-      // деревья, которые заросли город
-      for (let i = 0; i < 70; i++) {
-        const tx = r() * W, th = rand2(r, H * 0.04, H * 0.12);
-        g.fillStyle = r() < 0.5 ? '#1f241a' : '#262a1e';
-        g.beginPath(); g.ellipse(tx, hz + H * 0.03, th * 0.55, th, 0, 0, Math.PI * 2); g.fill();
-      }
-    }
-
-    // ---------- передний план: земля, забор, знак ----------
-    drawNear(g, W, H) {
-      const hz = this.horizon, r = rng(404);
-      const grd = g.createLinearGradient(0, hz, 0, H);
-      grd.addColorStop(0, '#2a2a1f'); grd.addColorStop(1, '#14140f');
-      g.fillStyle = grd; g.fillRect(0, hz + H * 0.05, W, H);
-      // трава
-      g.strokeStyle = 'rgba(80,78,52,.8)'; g.lineWidth = 1;
-      for (let i = 0; i < W * 0.8; i++) {
-        const gx = r() * W, gy = hz + H * 0.07 + r() * H * 0.3, gh = rand2(r, 3, 10);
-        g.beginPath(); g.moveTo(gx, gy); g.lineTo(gx + rand2(r, -2, 2), gy - gh); g.stroke();
-      }
-      // ржавый забор с колючкой
-      const fy = H * 0.86;
-      g.fillStyle = '#18150f';
-      for (let px = -5; px < W + 20; px += Math.max(48, W / 16)) g.fillRect(px, fy - H * 0.2, 3, H * 0.25);
-      g.strokeStyle = 'rgba(70,52,34,.85)'; g.lineWidth = 0.8;
-      for (let i = 0; i < 26; i++) { const x0 = i * W / 22 - 20; g.beginPath(); g.moveTo(x0, fy - H * 0.19); g.lineTo(x0 + W / 22, fy + H * 0.02); g.moveTo(x0 + W / 22, fy - H * 0.19); g.lineTo(x0, fy + H * 0.02); g.stroke(); }
-      g.strokeStyle = '#120f0b'; g.lineWidth = 1.2;
-      for (const off of [0.2, 0.17]) { g.beginPath(); for (let x2 = 0; x2 <= W; x2 += 8) g.lineTo(x2, fy - H * off + Math.sin(x2 * 0.3) * 1.2); g.stroke(); }
-      for (let x2 = 4; x2 < W; x2 += 9) { g.beginPath(); g.moveTo(x2 - 2, fy - H * 0.2 - 2); g.lineTo(x2 + 2, fy - H * 0.2 + 2); g.moveTo(x2 + 2, fy - H * 0.2 - 2); g.lineTo(x2 - 2, fy - H * 0.2 + 2); g.stroke(); }
-      // знак радиации на столбе
-      const sx = W * 0.9, sy = fy - H * 0.3, s = Math.min(26, H * 0.11);
-      g.fillStyle = '#16120c'; g.fillRect(sx - 1.5, sy, 3, H * 0.42);
-      g.save(); g.translate(sx, sy); g.rotate(-0.08);
-      g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 1.05, s * 0.75); g.lineTo(-s * 1.05, s * 0.75); g.closePath();
-      g.fillStyle = '#b8901f'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#1a140a'; g.stroke();
-      g.fillStyle = '#1a140a';
-      for (let k = 0; k < 3; k++) {
-        const a = -Math.PI / 2 + k * Math.PI * 2 / 3 + Math.PI;
-        g.beginPath(); g.moveTo(0, s * 0.2); g.arc(0, s * 0.2, s * 0.48, a - 0.5, a + 0.5); g.closePath(); g.fill();
-      }
-      g.fillStyle = '#b8901f'; g.beginPath(); g.arc(0, s * 0.2, s * 0.12, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#1a140a'; g.beginPath(); g.arc(0, s * 0.2, s * 0.08, 0, Math.PI * 2); g.fill();
-      // ржавые потёки
-      g.fillStyle = 'rgba(90,45,15,.55)';
-      for (let k = 0; k < 6; k++) g.fillRect(-s * 0.7 + k * s * 0.26, s * 0.4, 1.5, s * rand2(r, 0.15, 0.4));
-      g.restore();
+      this.F = Math.max(this.w * 0.42, this.h * 0.75);
+      this.vx = this.w * 0.5; this.vy = this.h * 0.44;
     }
 
     loop(now) {
@@ -186,155 +54,268 @@ window.WarScene = (() => {
       requestAnimationFrame(this.loop);
     }
 
+    // точка тоннеля (x, y, z) → экран
+    P(x, y, z) { return [this.cx + x * this.F / z, this.cy + y * this.F / z]; }
+    depth(zw) { return Z_NEAR + mod(zw - this.off, L); }  // мировая координата → расстояние от камеры
+    fog(z) { return Math.exp(-z * 0.16); }                 // 1 рядом, 0 в темноте вдали
+
+    lampLevel(i, t) {
+      const s = this.lampSeed[i];
+      if (s.dead) return 0;
+      if (!s.broken) return 0.92 + 0.08 * Math.sin(t * 7 + s.p);
+      const f = Math.sin(t * 13 + s.p) + Math.sin(t * 31 + s.p * 2) + Math.sin(t * 2.3 + s.p);
+      return f > 0.9 ? 1 : f > -0.4 ? 0.35 : 0.05; // неисправная лампа «трещит»
+    }
+
     update(dt) {
       this.t += dt;
-      const W = this.w, H = this.h;
-      for (const c of this.clouds) { c.x += c.v * dt * 6; if (c.x - c.w > 1.1) c.x = -c.w; }
-      for (const d of this.dust) { d.x += d.v * dt * 3; d.y += Math.sin(this.t * 0.5 + d.p) * 0.0006; if (d.x > 1.02) d.x = -0.02; }
-      // вороньё
-      if ((this.nextCrow -= dt) <= 0) {
-        this.nextCrow = rand(4, 9);
-        const n = 3 + Math.floor(Math.random() * 5), dir = Math.random() < 0.5 ? 1 : -1, y = rand(0.12, 0.42) * H;
-        for (let i = 0; i < n; i++) this.crows.push({ x: dir > 0 ? -20 - i * rand(8, 20) : W + 20 + i * rand(8, 20), y: y + rand(-14, 14), v: dir * rand(28, 42), p: rand(0, 6), s: rand(0.8, 1.3) });
+      this.off += SPEED * dt;
+      // капли с потолка
+      if ((this.nextDrop -= dt) <= 0) {
+        this.nextDrop = rand(.25, .9);
+        const x = rand(-.7, .7);
+        this.drops.push({ x, y: -Math.sqrt(1 - x * x) + .02, zw: this.off + rand(.5, 3.2), v: 0 });
       }
-      for (const c of this.crows) { c.x += c.v * dt; c.p += dt * 8; c.y += Math.sin(this.t + c.p * 0.1) * 0.15; }
-      this.crows = this.crows.filter(c => c.x > -60 && c.x < W + 60);
-      // сигнальные ракеты: красные и зелёные
-      if ((this.nextFlare -= dt) <= 0) {
-        this.nextFlare = rand(3, 7);
-        const left = Math.random() < 0.5;
-        this.flares.push({ x: left ? rand(0.05, 0.35) * W : rand(0.65, 0.95) * W, y: this.horizon + 4, vx: (left ? 1 : -1) * rand(4, 14), vy: -rand(H * 0.55, H * 0.75), col: Math.random() < 0.6 ? RED : GREEN, life: 0, trail: [] });
+      for (const d of this.drops) {
+        d.v += 2.6 * dt; d.y += d.v * dt;
+        if (d.y >= FLOOR) { d.done = true; this.splashes.push({ x: d.x, zw: d.zw, a: 1 }); }
       }
-      for (const f of this.flares) {
-        f.life += dt; f.trail.push([f.x, f.y]); if (f.trail.length > 40) f.trail.shift();
-        f.x += f.vx * dt; f.y += f.vy * dt; f.vy += H * 0.55 * dt;
-        if (f.vy > 0) f.vy = Math.min(f.vy, H * 0.05);   // повисла на парашюте
+      this.drops = this.drops.filter(d => !d.done && this.depth(d.zw) > Z_NEAR + .05 && this.depth(d.zw) < 8);
+      for (const s of this.splashes) s.a -= dt * 2.2;
+      this.splashes = this.splashes.filter(s => s.a > 0);
+      // пыль в воздухе
+      for (const d of this.dust) {
+        d.y += d.v * dt * 0.3; d.x += Math.sin(this.t * .4 + d.p) * dt * .01;
+        d.z -= SPEED * dt;
+        if (d.z < Z_NEAR + .1 || d.y > FLOOR) { d.z = rand(3, 6); d.y = rand(-.9, .4); d.x = rand(-.9, .9); }
       }
-      this.flares = this.flares.filter(f => f.life < 7);
-      // электрическая аномалия в поле
-      if ((this.nextArc -= dt) <= 0) {
-        this.nextArc = rand(1.2, 3.5);
-        this.arc = { x: W * rand(0.35, 0.6), y: this.horizon + H * rand(0.08, 0.16), life: 0.35 };
-        for (let i = 0; i < 10; i++) this.sparks.push({ x: this.arc.x, y: this.arc.y, vx: rand(-60, 60), vy: rand(-80, -10), life: rand(0.3, 0.7) });
+      // путник с фонарём вдали: подходит ближе, светит и гаснет
+      if (!this.walker && (this.nextWalker -= dt) <= 0) {
+        this.walker = { zw: this.off + 26, x: rand(-.25, .25), age: 0, life: rand(9, 13) };
       }
-      if (this.arc && (this.arc.life -= dt) <= 0) this.arc = null;
-      for (const s of this.sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 160 * dt; s.life -= dt; }
-      this.sparks = this.sparks.filter(s => s.life > 0);
-      // выброс: небо наливается красным и вспыхивает
-      if ((this.nextEmission -= dt) <= 0) { this.emission = 6; this.nextEmission = rand(28, 50); }
-      if (this.emission > 0) this.emission -= dt;
+      if (this.walker) {
+        const w = this.walker;
+        w.age += dt; w.zw -= 0.55 * dt;
+        if (w.age > w.life) { this.walker = null; this.nextWalker = rand(14, 28); }
+      }
+      // дальний грохот: тоннель дрожит, с потолка сыплется крошка
+      if ((this.nextRumble -= dt) <= 0) {
+        this.nextRumble = rand(22, 45); this.rumble = 1.6;
+        for (let k = 0; k < 40; k++) { const x = rand(-.8, .8); this.falling.push({ x, y: -Math.sqrt(1 - x * x), z: rand(.8, 5), v: rand(0, .4) }); }
+      }
+      this.rumble = Math.max(0, this.rumble - dt);
+      for (const f of this.falling) { f.v += 1.8 * dt; f.y += f.v * dt; f.z -= SPEED * dt; }
+      this.falling = this.falling.filter(f => f.y < FLOOR && f.z > Z_NEAR + .05);
     }
 
     draw() {
-      const g = this.ctx, W = this.w, H = this.h, hz = this.horizon, t = this.t;
-      const em = this.emission > 0 ? Math.sin(Math.min(1, (6 - this.emission) / 6) * Math.PI) : 0;
-      // небо
-      const sky = g.createLinearGradient(0, 0, 0, hz);
-      sky.addColorStop(0, mix([46, 46, 36], [70, 22, 16], em));
-      sky.addColorStop(0.6, mix([92, 86, 64], [150, 50, 26], em));
-      sky.addColorStop(1, mix([150, 132, 92], [200, 90, 40], em));
-      g.fillStyle = sky; g.fillRect(0, 0, W, hz + 2);
-      // облака
-      for (const c of this.clouds) {
-        const cx = c.x * W, cy = c.y * H, cw = c.w * W, ch = c.h * H;
-        const rg = g.createRadialGradient(cx, cy, 0, cx, cy, cw / 2);
-        rg.addColorStop(0, `rgba(${em > 0.3 ? '110,40,30' : '40,40,32'},${c.a})`); rg.addColorStop(1, 'rgba(40,40,32,0)');
-        g.fillStyle = rg; g.save(); g.translate(cx, cy); g.scale(1, ch / cw * 2); g.translate(-cx, -cy);
-        g.beginPath(); g.arc(cx, cy, cw / 2, 0, Math.PI * 2); g.fill(); g.restore();
+      const g = this.ctx, W = this.w, H = this.h, t = this.t;
+      const shake = this.rumble > 0 ? Math.min(1, this.rumble) * 2.2 : 0;
+      this.cx = this.vx + (shake ? rand(-shake, shake) : 0) + Math.sin(t * 0.9) * 1.2;  // лёгкое покачивание шага
+      this.cy = this.vy + (shake ? rand(-shake, shake) : 0) + Math.abs(Math.sin(t * 1.8)) * 1.4;
+      const F = this.F;
+
+      g.fillStyle = '#050605'; g.fillRect(0, 0, W, H);
+
+      // кольца тюбингов от дальних к ближним
+      const rings = [];
+      for (let i = 0; i < N_RINGS; i++) rings.push({ i, z: this.depth(i * RING) });
+      rings.sort((a, b) => b.z - a.z);
+      rings.push({ i: -1, z: 0.12, virtual: true }); // ближний край — за кадром, чтобы стены доходили до краёв
+
+      // лампы: где они и как ярко горят — ими освещены стены и пол
+      this.lamps = rings.filter(r => !r.virtual && r.i % LAMP_EVERY === 0).map(r => ({ z: r.z, lv: this.lampLevel(r.i, t) }));
+      const light = z => { let L2 = 0; for (const l of this.lamps) { const d = (z - l.z) / 0.8; L2 += l.lv / (1 + d * d); } return Math.min(1.3, L2); };
+
+      // стены: кольцевые полосы
+      for (let k = 0; k < rings.length - 1; k++) {
+        const far = rings[k], near = rings[k + 1];
+        if (near.z > far.z) continue; // шов повтора
+        const zm = (far.z + near.z) / 2, f = this.fog(zm), li = light(zm) * f;
+        const shade = (far.i % 2 ? 0.9 : 1);
+        const r0 = (26 * f + 92 * li) * shade + 4, g0 = (29 * f + 80 * li) * shade + 5, b0 = (26 * f + 58 * li) * shade + 4;
+        g.fillStyle = `rgb(${Math.round(r0)},${Math.round(g0)},${Math.round(b0)})`;
+        g.beginPath();
+        g.arc(this.cx, this.cy, F / near.z, 0, Math.PI * 2);
+        g.arc(this.cx, this.cy, F / far.z, 0, Math.PI * 2, true);
+        g.fill('evenodd');
       }
-      // вспышки молний во время выброса
-      if (em > 0.4 && Math.random() < 0.06) { g.fillStyle = `rgba(255,220,190,${rand(0.15, 0.35)})`; g.fillRect(0, 0, W, hz); }
-      // тусклое солнце в дымке
-      const sun = g.createRadialGradient(W * 0.42, hz * 0.55, 0, W * 0.42, hz * 0.55, H * 0.35);
-      sun.addColorStop(0, 'rgba(255,230,170,.22)'); sun.addColorStop(1, 'rgba(255,230,170,0)');
-      g.fillStyle = sun; g.fillRect(0, 0, W, hz);
-      g.drawImage(this.far, 0, 0, W, H);
-      // дымка между планами
-      const haze = g.createLinearGradient(0, hz - H * 0.25, 0, hz);
-      haze.addColorStop(0, 'rgba(140,128,96,0)'); haze.addColorStop(1, 'rgba(140,128,96,.45)');
-      g.fillStyle = haze; g.fillRect(0, hz - H * 0.25, W, H * 0.25);
-      this.drawWheel(g);
-      g.drawImage(this.city, 0, 0, W, H);
-      // туман стелется над городом
-      for (let i = 0; i < 3; i++) {
-        const fy = hz + H * (0.02 + i * 0.035), off = (t * (6 + i * 4)) % W;
-        const fg = g.createLinearGradient(0, fy - 12, 0, fy + 12);
-        fg.addColorStop(0, 'rgba(120,115,90,0)'); fg.addColorStop(0.5, `rgba(120,115,90,${0.22 - i * 0.05})`); fg.addColorStop(1, 'rgba(120,115,90,0)');
-        g.fillStyle = fg;
-        for (let k = -1; k < 2; k++) g.fillRect(k * W + off, fy - 12, W * 0.7, 24);
+
+      // продольные швы тюбингов
+      g.lineWidth = 1;
+      for (let s = 0; s < 12; s++) {
+        const ang = Math.PI - A0 + s * ((Math.PI + 2 * A0) / 11);
+        const x = Math.cos(ang), y = Math.sin(ang);
+        const [x1, y1] = this.P(x, y, Z_NEAR), [x2, y2] = this.P(x, y, 9);
+        const gr = g.createLinearGradient(x1, y1, x2, y2);
+        gr.addColorStop(0, 'rgba(0,0,0,.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.strokeStyle = gr; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
       }
-      // сигнальные ракеты
-      for (const f of this.flares) {
-        const a = Math.max(0, 1 - f.life / 7);
-        g.strokeStyle = `rgba(200,200,190,${0.25 * a})`; g.lineWidth = 2; g.beginPath();
-        f.trail.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
-        const glow = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, 26);
-        glow.addColorStop(0, `rgba(${f.col},${0.9 * a})`); glow.addColorStop(1, `rgba(${f.col},0)`);
-        g.fillStyle = glow; g.beginPath(); g.arc(f.x, f.y, 26, 0, Math.PI * 2); g.fill();
-        g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(f.x - 1.5, f.y - 1.5, 3, 3);
+
+      // рёбра колец
+      for (const r of rings) {
+        if (r.virtual) continue;
+        const f = this.fog(r.z), li = light(r.z) * f;
+        if (f < 0.02) continue;
+        g.strokeStyle = `rgba(${Math.round(60 * f + 120 * li)},${Math.round(62 * f + 105 * li)},${Math.round(55 * f + 80 * li)},${0.55 * f + 0.1})`;
+        g.lineWidth = Math.max(0.6, 0.035 * F / r.z);
+        g.beginPath(); g.arc(this.cx, this.cy, F / r.z, Math.PI - A0, A0 + Math.PI * 2); g.stroke();
+        g.strokeStyle = `rgba(0,0,0,${0.5 * f})`; g.lineWidth = Math.max(0.5, 0.012 * F / r.z);
+        g.beginPath(); g.arc(this.cx, this.cy, F / r.z * 0.985, Math.PI - A0, A0 + Math.PI * 2); g.stroke();
       }
-      // вороньё
-      g.strokeStyle = '#141410'; g.lineWidth = 1.4;
-      for (const c of this.crows) {
-        const wy = Math.sin(c.p) * 3 * c.s, s = 5 * c.s;
-        g.beginPath(); g.moveTo(c.x - s, c.y - wy); g.lineTo(c.x, c.y); g.lineTo(c.x + s, c.y - wy); g.stroke();
-      }
-      g.drawImage(this.near, 0, 0, W, H);
-      // аномалия
-      if (this.arc) {
-        const { x, y } = this.arc;
-        const ag = g.createRadialGradient(x, y, 0, x, y, 40);
-        ag.addColorStop(0, 'rgba(180,210,255,.55)'); ag.addColorStop(1, 'rgba(180,210,255,0)');
-        g.fillStyle = ag; g.beginPath(); g.arc(x, y, 40, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = 'rgba(225,240,255,.9)'; g.lineWidth = 1.2;
-        for (let k = 0; k < 3; k++) {
-          g.beginPath(); let px = x, py = y; g.moveTo(px, py);
-          for (let s = 0; s < 6; s++) { px += rand(-9, 9); py -= rand(2, 8); g.lineTo(px, py); }
-          g.stroke();
+
+      // кабели на правой стене (провисают между кронштейнами)
+      const cables = [[0.08, '#141512', 0.022], [0.17, '#191a16', 0.018], [0.25, '#121310', 0.026], [-0.02, '#1c1a14', 0.014]];
+      for (const [ang, col, th] of cables) {
+        const x = Math.cos(ang) * 0.96, y = Math.sin(ang) * 0.96;
+        g.strokeStyle = col;
+        for (let k = 0; k < rings.length - 1; k++) {
+          const far = rings[k], near = rings[k + 1];
+          if (near.z > far.z || far.z > 14) continue;
+          const zm = (far.z + near.z) / 2;
+          const [ax, ay] = this.P(x, y, far.z), [bx, by] = this.P(x, y, near.z), [mx, my] = this.P(x - .01, y + .05, zm);
+          g.lineWidth = Math.max(0.6, th * F / zm);
+          g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(mx, my, bx, by); g.stroke();
         }
       }
-      g.fillStyle = 'rgba(210,230,255,.9)';
-      for (const s of this.sparks) g.fillRect(s.x, s.y, 1.5, 1.5);
-      // пыль и пепел
-      for (const d of this.dust) {
-        g.fillStyle = `rgba(210,200,170,${0.25 + 0.2 * Math.sin(t * 2 + d.p)})`;
-        g.fillRect(d.x * W, d.y * H, d.s, d.s);
+
+      // пол: насыпь, шпалы, рельсы, контактный рельс
+      const [fl1x, fl1y] = this.P(-CHORD, FLOOR, Z_NEAR), [fr1x] = this.P(CHORD, FLOOR, Z_NEAR);
+      const [fl2x, fl2y] = this.P(-CHORD, FLOOR, 40), [fr2x] = this.P(CHORD, FLOOR, 40);
+      const fg = g.createLinearGradient(0, fl1y, 0, fl2y);
+      fg.addColorStop(0, '#1d1b17'); fg.addColorStop(0.35, '#100f0c'); fg.addColorStop(1, '#060605');
+      g.fillStyle = fg;
+      g.beginPath(); g.moveTo(fl1x, fl1y); g.lineTo(fr1x, fl1y); g.lineTo(fr2x, fl2y); g.lineTo(fl2x, fl2y); g.closePath(); g.fill();
+      // свет ламп на насыпи
+      for (let k = 0; k < rings.length - 1; k++) {
+        const far = rings[k], near = rings[k + 1];
+        if (near.z > far.z || far.z > 22) continue;
+        const zm = (far.z + near.z) / 2, li = light(zm) * this.fog(zm);
+        if (li < 0.03) continue;
+        const [ax, ay] = this.P(-CHORD, FLOOR, far.z), [bx] = this.P(CHORD, FLOOR, far.z);
+        const [cx3, cy3] = this.P(CHORD, FLOOR, near.z), [dx3] = this.P(-CHORD, FLOOR, near.z);
+        g.fillStyle = `rgba(120,100,70,${Math.min(0.5, 0.42 * li)})`;
+        g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, ay); g.lineTo(cx3, cy3); g.lineTo(dx3, cy3); g.closePath(); g.fill();
       }
-      // красная пелена выброса и виньетка
-      if (em > 0) { g.fillStyle = `rgba(150,30,10,${0.18 * em})`; g.fillRect(0, 0, W, H); }
+
+      const SLEEPER = 0.42;
+      const s0 = Math.floor(this.off / SLEEPER);
+      for (let n = 60; n >= 0; n--) {
+        const z = Z_NEAR + (s0 + n) * SLEEPER - this.off;
+        if (z < Z_NEAR || z > 22) continue;
+        const f = this.fog(z) * (0.35 + 0.9 * light(z)), z2 = z + 0.13;
+        const [ax, ay] = this.P(-.5, FLOOR, z), [bx] = this.P(.5, FLOOR, z), [cx2, cy2] = this.P(.5, FLOOR, z2), [dx] = this.P(-.5, FLOOR, z2);
+        g.fillStyle = `rgb(${Math.round(52 * f + 8)},${Math.round(42 * f + 7)},${Math.round(32 * f + 6)})`;
+        g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, ay); g.lineTo(cx2, cy2); g.lineTo(dx, cy2); g.closePath(); g.fill();
+      }
+      const rail = (x, h, w, col) => {
+        const [a1x, a1y] = this.P(x - w, FLOOR - h, Z_NEAR), [b1x] = this.P(x + w, FLOOR - h, Z_NEAR);
+        const [a2x, a2y] = this.P(x - w, FLOOR - h, 30), [b2x] = this.P(x + w, FLOOR - h, 30);
+        const rg = g.createLinearGradient(0, a1y, 0, a2y);
+        rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = rg;
+        g.beginPath(); g.moveTo(a1x, a1y); g.lineTo(b1x, a1y); g.lineTo(b2x, a2y); g.lineTo(a2x, a2y); g.closePath(); g.fill();
+      };
+      rail(-.29, .03, .022, 'rgba(120,118,110,.9)');
+      rail(.29, .03, .022, 'rgba(120,118,110,.9)');
+      rail(-.29, .034, .008, 'rgba(225,215,190,.75)'); // блик на головке рельса
+      rail(.29, .034, .008, 'rgba(225,215,190,.75)');
+      rail(.66, .09, .03, 'rgba(70,62,40,.9)'); // контактный рельс с кожухом
+
+      // светофор на левой стене: красный, иногда переключается на зелёный
+      const sigZ = this.depth(L * 0.37);
+      if (sigZ < 24) {
+        const [sx, sy] = this.P(-.86, .12, sigZ), f = this.fog(sigZ) * 0.8 + 0.2;
+        const green = Math.sin(t * 0.13) > 0.75;
+        const col = green ? [90, 255, 120] : [255, 50, 40];
+        const on = green || Math.sin(t * 3) > -0.2;
+        g.fillStyle = '#0b0b0a'; const bw = Math.max(2, 0.05 * this.F / sigZ);
+        g.fillRect(sx - bw, sy - bw * 2.2, bw * 2, bw * 4.4);
+        if (on) this.glow(sx, sy - (green ? -bw : bw), Math.max(6, 0.5 * this.F / sigZ), col, 0.55 * f, Math.max(1.2, bw * .55));
+      }
+
+      // лампы на стене: свет на стене и на полу
+      for (const r of rings) {
+        if (r.virtual || r.i % LAMP_EVERY || r.z > 26) continue;
+        const lv = this.lampLevel(r.i, t);
+        const side = (r.i / LAMP_EVERY) % 2 ? 1 : -1, ang = side > 0 ? -0.62 : Math.PI + 0.62;
+        const x = Math.cos(ang) * 0.93, y = Math.sin(ang) * 0.93;
+        const [lx, ly] = this.P(x, y, r.z), f = this.fog(r.z);
+        const s = this.F / r.z;
+        g.fillStyle = '#121210'; g.fillRect(lx - s * .045, ly - s * .02, s * .09, s * .04);
+        if (lv < 0.06) continue;
+        const [px, py] = this.P(x * 0.55, FLOOR, r.z);
+        this.glow(px, py, s * .55, [255, 190, 110], 0.16 * lv * f, 0, 0.35);  // пятно на полу
+        this.glow(lx, ly, s * .7, [255, 196, 120], 0.38 * lv * (0.25 + 0.75 * f), Math.max(1, s * .022));
+      }
+
+      // путник с фонарём
+      if (this.walker) {
+        const w = this.walker, z = this.depth(w.zw);
+        const k = Math.min(1, w.age / 1.5) * Math.min(1, (w.life - w.age) / 1.5);
+        if (z > 1.5 && k > 0) {
+          const bob = Math.sin(w.age * 6) * 0.015;
+          const [x, y] = this.P(w.x, 0.15 + bob, z), [fx, fy] = this.P(w.x * 0.8, FLOOR, z - 1.2);
+          const sweep = Math.sin(w.age * 0.9) * 0.15;
+          this.glow(fx + sweep * this.F / z, fy, this.F / z * 1.1, [210, 225, 255], 0.22 * k, 0, 0.4);
+          this.glow(x, y, this.F / z * 1.4, [215, 228, 255], 0.5 * k, Math.max(1.2, this.F / z * .03));
+          // силуэт
+          const s = this.F / z;
+          g.fillStyle = `rgba(0,0,0,${0.85 * k})`;
+          g.fillRect(x - s * .07, y + s * .02, s * .14, s * .36);
+          g.beginPath(); g.arc(x, y - s * .04, s * .06, 0, Math.PI * 2); g.fill();
+        }
+      }
+
+      // капли и брызги
+      g.strokeStyle = 'rgba(170,200,210,.55)'; g.lineWidth = 1;
+      for (const d of this.drops) {
+        const z = this.depth(d.zw); const [x, y] = this.P(d.x, d.y, z), [, y2] = this.P(d.x, d.y - .04, z);
+        g.beginPath(); g.moveTo(x, y2); g.lineTo(x, y); g.stroke();
+      }
+      for (const s of this.splashes) {
+        const z = this.depth(s.zw); const [x, y] = this.P(s.x, FLOOR, z), r = (1 - s.a) * 0.08 * this.F / z;
+        g.strokeStyle = `rgba(170,200,210,${0.5 * s.a})`;
+        g.beginPath(); g.ellipse(x, y, r + 1, (r + 1) * 0.3, 0, 0, Math.PI * 2); g.stroke();
+      }
+      // крошка при грохоте
+      g.fillStyle = 'rgba(150,140,120,.8)';
+      for (const f of this.falling) { const [x, y] = this.P(f.x, f.y, f.z); g.fillRect(x, y, 1.4, 1.4); }
+      // пыль, видна у ламп
+      for (const d of this.dust) {
+        const [x, y] = this.P(d.x, d.y, d.z), a = (0.25 + 0.2 * Math.sin(t * 2 + d.p)) * this.fog(d.z);
+        g.fillStyle = `rgba(230,210,170,${a})`; g.fillRect(x, y, 1.3, 1.3);
+      }
+
+      // туман у пола, темнота вдали и виньетка
+      const mist = g.createLinearGradient(0, this.cy + H * 0.12, 0, H);
+      mist.addColorStop(0, 'rgba(60,66,64,0)'); mist.addColorStop(1, `rgba(60,66,64,${0.12 + 0.04 * Math.sin(t * .5)})`);
+      g.fillStyle = mist; g.fillRect(0, this.cy, W, H - this.cy);
       const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)');
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.6)');
       g.fillStyle = vg; g.fillRect(0, 0, W, H);
+      if (this.rumble > 0) { g.fillStyle = `rgba(0,0,0,${0.15 * Math.min(1, this.rumble)})`; g.fillRect(0, 0, W, H); }
     }
 
-    // колесо обозрения: стоит, кабинки чуть качаются на ветру
-    drawWheel(g) {
-      const { x, y, r } = this.wheel, t = this.t, col = '#3c3b31';
-      g.strokeStyle = col; g.lineWidth = 1.6;
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
-      g.lineWidth = 0.9; g.beginPath(); g.arc(x, y, r * 0.93, 0, Math.PI * 2); g.stroke();
-      const n = 20;
-      for (let i = 0; i < n; i++) {
-        const a = i / n * Math.PI * 2;
-        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.stroke();
+    // мягкое свечение (аддитивно) и яркая точка-источник
+    glow(x, y, r, [cr, cg, cb], a, core = 0, flat = 1) {
+      const g = this.ctx;
+      if (a <= 0.003 || r < 1) return;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.translate(x, y); g.scale(1, flat);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      gr.addColorStop(0, `rgba(${cr},${cg},${cb},${a})`);
+      gr.addColorStop(0.35, `rgba(${cr},${cg},${cb},${a * 0.35})`);
+      gr.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      g.fillStyle = gr; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+      g.restore();
+      if (core > 0) {
+        g.fillStyle = `rgba(255,245,225,${Math.min(1, a * 2.4)})`;
+        g.beginPath(); g.arc(x, y, core, 0, Math.PI * 2); g.fill();
       }
-      g.lineWidth = 2.2;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x - r * 0.55, this.horizon + 2); g.moveTo(x, y); g.lineTo(x + r * 0.55, this.horizon + 2); g.stroke();
-      g.fillStyle = col;
-      for (let i = 0; i < n; i += 2) {
-        const a = i / n * Math.PI * 2, cx = x + Math.cos(a) * r, cy = y + Math.sin(a) * r;
-        const sw = Math.sin(t * 0.9 + i) * 0.12;
-        g.save(); g.translate(cx, cy); g.rotate(sw);
-        g.fillRect(-r * 0.06, 2, r * 0.12, r * 0.1);
-        g.fillStyle = '#c9a032'; g.globalAlpha = 0.35; g.fillRect(-r * 0.06, 2, r * 0.12, r * 0.03); g.globalAlpha = 1; g.fillStyle = col;
-        g.restore();
-      }
-      g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill();
     }
   }
-
-  function rand2(r, a, b) { return a + r() * (b - a); }
-  function mix(a, b, k) { return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`; }
 
   return { Scene };
 })();
